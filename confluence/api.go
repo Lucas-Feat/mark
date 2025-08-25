@@ -24,6 +24,7 @@ type User struct {
 
 type API struct {
 	rest *gopencils.Resource
+	restV2 *gopencils.Resource
 
 	// it's deprecated accordingly to Atlassian documentation,
 	// but it's only way to set permissions
@@ -113,15 +114,25 @@ func NewAPI(baseURL string, username string, password string) *API {
 		rest.SetHeader("Authorization", fmt.Sprintf("Bearer %s", password))
 	}
 
+	restV2 := gopencils.Api(baseURL+"/wiki/api/v2", auth, 3)
+	if username == "" {
+		if restV2.Headers == nil {
+			restV2.Headers = http.Header{}
+		}
+		restV2.SetHeader("Authorization", fmt.Sprintf("Bearer %s", password))
+	}
+
 	json := gopencils.Api(baseURL+"/rpc/json-rpc/confluenceservice-v2", auth, 3)
 
 	if log.GetLevel() == lorg.LevelTrace {
 		rest.Logger = &tracer{"rest:"}
+		restV2.Logger = &tracer{"rest-v2:"}
 		json.Logger = &tracer{"json-rpc:"}
 	}
 
 	return &API{
 		rest:    rest,
+		restV2:  restV2,
 		json:    json,
 		BaseURL: strings.TrimSuffix(baseURL, "/"),
 	}
@@ -786,6 +797,91 @@ func (api *API) RestrictPageUpdates(
 	}
 
 	return err
+}
+
+type FolderInfo struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Status   string `json:"status"`
+	Title    string `json:"title"`
+	ParentID string `json:"parentId"`
+	SpaceID  string `json:"spaceId,omitempty"`
+	Links    struct {
+		Base string `json:"base"`
+	} `json:"_links"`
+}
+
+func (api *API) CreateFolder(
+	spaceID string,
+	title string,
+	parentID string,
+) (*FolderInfo, error) {
+	payload := map[string]interface{}{
+		"spaceId": spaceID,
+		"title":   title,
+	}
+
+	if parentID != "" {
+		payload["parentId"] = parentID
+	}
+
+	request, err := api.restV2.Res(
+		"folders", &FolderInfo{},
+	).Post(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	if request.Raw.StatusCode != http.StatusOK && request.Raw.StatusCode != http.StatusCreated {
+		return nil, newErrorStatusNotOK(request)
+	}
+
+	return request.Response.(*FolderInfo), nil
+}
+
+func (api *API) FindFolderByID(folderID string) (*FolderInfo, error) {
+	request, err := api.restV2.Res(
+		"folders/"+folderID, &FolderInfo{},
+	).Get()
+	if err != nil {
+		return nil, err
+	}
+
+	if request.Raw.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+
+	if request.Raw.StatusCode != http.StatusOK {
+		return nil, newErrorStatusNotOK(request)
+	}
+
+	return request.Response.(*FolderInfo), nil
+}
+
+func (api *API) MoveContentToParent(contentID string, parentID string) error {
+	payload := map[string]interface{}{
+		"parentId": parentID,
+	}
+
+	request, err := api.rest.Res(
+		"content/"+contentID+"/move", &map[string]interface{}{},
+	).Put(payload)
+	if err != nil {
+		return err
+	}
+
+	if request.Raw.StatusCode != http.StatusOK {
+		return newErrorStatusNotOK(request)
+	}
+
+	return nil
+}
+
+func (api *API) FindFolder(
+	space string,
+	title string,
+) (*PageInfo, error) {
+	return api.FindPage(space, title, "folder")
 }
 
 func newErrorStatusNotOK(request *gopencils.Resource) error {

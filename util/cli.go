@@ -234,14 +234,20 @@ func processFile(
 	var target *confluence.PageInfo
 
 	if meta != nil {
-		parent, page, err := page.ResolvePage(cmd.Bool("dry-run"), api, meta)
+		parent, pageInfo, err := page.ResolvePage(cmd.Bool("dry-run"), api, meta)
 		if err != nil {
 			fatalErrorHandler.Handle(karma.Describe("title", meta.Title).Reason(err), "unable to resolve %s", meta.Type)
 			return nil
 		}
 
-		if page == nil {
-			page, err = api.CreatePage(
+		folderParent, err := page.ResolveFolderParent(api, meta)
+		if err != nil {
+			fatalErrorHandler.Handle(err, "unable to resolve folder parent")
+			return nil
+		}
+
+		if pageInfo == nil {
+			pageInfo, err = api.CreatePage(
 				meta.Space,
 				meta.Type,
 				parent,
@@ -256,9 +262,24 @@ func processFile(
 			// helps mitigate a 409 conflict that can occur when attempting
 			// to update a page just after it was created.
 			time.Sleep(1 * time.Second)
+
+			if folderParent != nil {
+				log.Infof(
+					nil,
+					"moving page %q to folder %q",
+					pageInfo.Title,
+					folderParent.Title,
+				)
+
+				err = api.MoveContentToParent(pageInfo.ID, folderParent.ID)
+				if err != nil {
+					fatalErrorHandler.Handle(err, "unable to move page to folder")
+					return nil
+				}
+			}
 		}
 
-		target = page
+		target = pageInfo
 	} else {
 		if pageID == "" {
 			fatalErrorHandler.Handle(nil, "URL should provide 'pageId' GET-parameter")

@@ -26,6 +26,8 @@ File in the extended format should follow the specification:
 <!-- Space: <space key> -->
 <!-- Parent: <parent 1> -->
 <!-- Parent: <parent 2> -->
+<!-- Folder: <folder 1> -->
+<!-- Folder: <folder 2> -->
 <!-- Title: <title> -->
 <!-- Attachment: <local path> -->
 <!-- Label: <label 1> -->
@@ -36,6 +38,8 @@ File in the extended format should follow the specification:
 
 There can be any number of `Parent` headers, if Mark can't find specified
 parent by title, Mark creates it.
+
+**Folder Support**: Use `Folder` headers to organize pages into Confluence folders. Multiple folder headers create nested hierarchies. Requires OAuth scopes: `read:folder:confluence`, `write:folder:confluence`.
 
 Also, optional following headers are supported:
 
